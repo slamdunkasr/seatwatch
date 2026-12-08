@@ -1,0 +1,39 @@
+name: ntfy-log
+# Lists what ntfy received in the last 24h (time, title, whether an image was attached),
+# so delivery problems can be checked. Topic stays secret; only titles are published.
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch ntfy history
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          mkdir -p ntfylog
+          curl -sS "https://ntfy.sh/${NTFY_TOPIC}/json?poll=1&since=24h" > raw.jsonl || true
+          python3 - <<'PY'
+          import json, datetime
+          from zoneinfo import ZoneInfo
+          rows=[]
+          for l in open("raw.jsonl"):
+              try: m=json.loads(l)
+              except Exception: continue
+              t=datetime.datetime.fromtimestamp(m["time"],ZoneInfo("America/Los_Angeles")).strftime("%a %b %d %I:%M %p")
+              rows.append(f'{t} | {m.get("title","")} | priority {m.get("priority",3)} | {"image" if m.get("attachment") else "no image"}')
+          open("ntfylog/log.txt","w").write("\n".join(rows) or "(nothing)")
+          print("\n".join(rows))
+          PY
+      - name: Publish to ntfylog branch
+        run: |
+          git config user.name "seatwatch-bot"
+          git config user.email "seatwatch-bot@users.noreply.github.com"
+          git checkout --orphan ntfylog-tmp
+          git rm -rq --cached .
+          git add ntfylog/
+          git commit -qm "ntfy log"
+          git push -qf origin ntfylog-tmp:ntfylog
