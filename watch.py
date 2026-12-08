@@ -15,6 +15,16 @@ STATE = ROOT / "state.json"
 INTERVAL = int(os.environ.get("INTERVAL_SEC", "120"))
 LOOP_MIN = int(os.environ.get("LOOP_MINUTES", "0"))
 GOOD = ("open", "wait list", "waitlist")
+
+
+def kind(status):
+    """open | waitlist | closed"""
+    s = (status or "").lower()
+    if s == "open":
+        return "open"
+    if s in ("wait list", "waitlist"):
+        return "waitlist"
+    return "closed"
 HEARTBEAT_SEC = int(os.environ.get("HEARTBEAT_HOURS", "4")) * 3600
 PRIORITY = {"max": 5, "high": 4, "default": 3, "low": 2}
 
@@ -90,12 +100,24 @@ def check_once():
                 push(f"Seat watch on: {name}", f"Now watching. Current status: {status}. "
                      "You'll get an alert when it opens.", priority="default", tags=("eyes",),
                      click=csuf.URL, image=snap.render([page]))
-            elif status.lower() in GOOD and (prev or "").lower() not in GOOD:
-                push(f"OPEN: {name}", f"Status changed {prev} -> {status}. Enroll now in Titan Online!",
-                     priority="max", click="https://my.fullerton.edu", image=snap.render([page]))
-            elif prev and prev.lower() in GOOD and status.lower() not in GOOD:
-                push(f"Closed again: {name}", f"Status changed {prev} -> {status}.",
-                     priority="default", tags=("x",), image=snap.render([page]))
+            elif kind(status) != kind(prev):
+                k, pk = kind(status), kind(prev)
+                if k == "open":
+                    push(f"OPEN: {name}", f"Status changed {prev} -> {status}. Seats are open. Enroll now in Titan Online!",
+                         priority="max", click="https://my.fullerton.edu", image=snap.render([page]))
+                elif k == "waitlist" and pk == "closed":
+                    push(f"WAITLIST OPEN: {name}", f"Status changed {prev} -> {status}. "
+                         "Join the waitlist now in Titan Online before it fills!",
+                         priority="max", tags=("rotating_light", "hourglass"), click="https://my.fullerton.edu",
+                         image=snap.render([page]))
+                elif k == "waitlist":
+                    push(f"Seats filled, waitlist open: {name}", f"Status changed {prev} -> {status}. "
+                         "You can still join the waitlist in Titan Online.",
+                         priority="high", tags=("hourglass",), click="https://my.fullerton.edu",
+                         image=snap.render([page]))
+                else:
+                    push(f"Closed again: {name}", f"Status changed {prev} -> {status}.",
+                         priority="default", tags=("x",), image=snap.render([page]))
             state[nbr] = {"status": status, "name": name, "t": int(time.time())}
     # Heartbeat: every few hours, say what the latest check found so you know it's still running.
     meta = state.setdefault("_meta", {})
@@ -103,10 +125,12 @@ def check_once():
     if seen and not first and now - meta.get("heartbeat", 0) >= HEARTBEAT_SEC:
         when = datetime.now(ZoneInfo("America/Los_Angeles")).strftime("%-I:%M %p")
         lines = [f"{n}: {s}" for n, s in seen]
-        still_closed = all(s.lower() not in GOOD for _, s in seen)
-        title = "Still closed, still checking" if still_closed else "Seat watch: a section is OPEN"
-        tail = ("Checking every 2 min; you'll get an instant alert if it opens." if still_closed
-                else "Enroll now in Titan Online!")
+        kinds = {kind(s) for _, s in seen}
+        still_closed = kinds == {"closed"}
+        title = ("Still closed, still checking" if still_closed else
+                 "Seat watch: a section is OPEN" if "open" in kinds else "Seat watch: a WAITLIST is open")
+        tail = ("Checking every 2 min; you'll get an instant alert if it opens or a waitlist opens." if still_closed
+                else "Enroll or join the waitlist now in Titan Online!")
         push(title, "\n".join(lines) + f"\nChecked at {when}. {tail}",
              priority="default" if still_closed else "max", tags=("hourglass",) if still_closed else ("rotating_light",),
              click=csuf.URL if still_closed else "https://my.fullerton.edu", image=snap.render(pages))
