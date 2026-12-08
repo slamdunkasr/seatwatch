@@ -26,6 +26,8 @@ def kind(status):
         return "waitlist"
     return "closed"
 HEARTBEAT_SEC = int(os.environ.get("HEARTBEAT_HOURS", "4")) * 3600
+REMIND_SEC = int(os.environ.get("REMIND_MINUTES", "10")) * 60
+REMIND_MAX = int(os.environ.get("REMIND_MAX", "6"))
 PRIORITY = {"max": 5, "high": 4, "default": 3, "low": 2}
 
 
@@ -118,7 +120,30 @@ def check_once():
                 else:
                     push(f"Closed again: {name}", f"Status changed {prev} -> {status}.",
                          priority="default", tags=("x",), image=snap.render([page]))
-            state[nbr] = {"status": status, "name": name, "t": int(time.time())}
+            entry = {"status": status, "name": name, "t": int(time.time())}
+            old = state.get(nbr, {})
+            k = kind(status)
+            if k in ("open", "waitlist") and not (first or prev is None):
+                # Reminders: a single push can be missed (Focus mode, phone asleep), so repeat
+                # every REMIND_SEC while it stays open/waitlisted, up to REMIND_MAX times.
+                if kind(prev) != k:
+                    entry["since"], entry["reminded"], entry["last_alert"] = int(time.time()), 0, int(time.time())
+                else:
+                    entry["since"] = old.get("since", int(time.time()))
+                    entry["reminded"] = old.get("reminded", 0)
+                    entry["last_alert"] = old.get("last_alert", int(time.time()))
+                    if entry["reminded"] < REMIND_MAX and time.time() - entry["last_alert"] >= REMIND_SEC:
+                        mins = int((time.time() - entry["since"]) // 60)
+                        what = "Seats are OPEN" if k == "open" else "The WAITLIST is open"
+                        act = "Enroll now" if k == "open" else "Join the waitlist now"
+                        push(f"REMINDER {entry['reminded'] + 1}/{REMIND_MAX}: {name} still {status}",
+                             f"{what} (for {mins} min so far). {act} in Titan Online!",
+                             priority="max", tags=("rotating_light",), click="https://my.fullerton.edu",
+                             image=snap.render([page]))
+                        entry["reminded"] += 1
+                        entry["last_alert"] = int(time.time())
+                        need_save = True
+            state[nbr] = entry
     # Heartbeat: every few hours, say what the latest check found so you know it's still running.
     meta = state.setdefault("_meta", {})
     now = time.time()
