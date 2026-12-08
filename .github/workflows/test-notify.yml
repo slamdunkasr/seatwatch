@@ -16,3 +16,10 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python watch.py --test
+      - name: Plain text test (no image)
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          curl -sS -H "Title: TEST 1 of 2: plain text alert" -H "Priority: 5" -H "Tags: bell" \
+            -d "Plain test with no image. If you see this but not TEST 2, images are the problem." \
+            "https://ntfy.sh/${NTFY_TOPIC}" > /dev/null

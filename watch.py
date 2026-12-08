@@ -140,7 +140,7 @@ def check_once():
         meta["heartbeat"] = int(now)
     if "--test" in sys.argv:
         when = datetime.now(ZoneInfo("America/Los_Angeles")).strftime("%-I:%M %p")
-        push("TEST: Seat watch with snapshot", "\n".join(f"{n}: {s}" for n, s in seen) +
+        push("TEST 2 of 2: alert with snapshot", "\n".join(f"{n}: {s}" for n, s in seen) +
              f"\nLive check at {when}. Your sections are highlighted in the image.",
              priority="high", tags=("camera",), click=csuf.URL, image=snap.render(pages))
     STATE.write_text(json.dumps(state, indent=1, sort_keys=True))
